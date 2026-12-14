@@ -103,6 +103,19 @@
   .shake{animation:sh .35s}
   @keyframes sh{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
   sup{font-size:.72em}
+  .math-keyboard{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px;max-width:520px}
+  .math-key{min-width:42px;height:40px;padding:0 12px;border:1.5px solid #cbd5e1;border-radius:9px;
+    background:#f8fafc;color:#1e293b;font:600 17px 'Cambria Math',Cambria,Georgia,serif;cursor:pointer;
+    box-shadow:0 2px 0 #e2e8f0;transition:.12s}
+  .math-key:hover{background:#eef2ff;border-color:#818cf8}
+  .math-key:active{transform:translateY(1px);box-shadow:none}
+  .math-key.utility{font:600 13px 'Segoe UI',sans-serif;background:#eef2ff;color:#3730a3}
+  .math-key:disabled{opacity:.45;cursor:default;box-shadow:none}
+  .math-key.wide{min-width:66px}
+  @media(max-width:600px){.math-keyboard{gap:6px}.math-key{min-width:38px;height:39px;padding:0 10px}}
+
+.input-row input{width:min(100%,520px)} .option{overflow-wrap:anywhere;font-family:Cambria,Georgia,serif} .expr{overflow-wrap:anywhere} .cards{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))} .hero{padding-right:45px} .topbar{padding-right:48px} .math-keyboard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:320px} .math-key{min-width:0} @media(min-width:1200px){.app{max-width:1320px}.expr{font-size:clamp(34px,2.5vw,48px)}.question{font-size:23px}.option{font-size:24px}.feedback{font-size:20px}.input-row input{font-size:26px}.math-key{height:48px;font-size:23px}}
+.input-row input{width:min(100%, 680px);max-width:100%;font-family:Cambria,Georgia,serif}
 </style>
 </head>
 <body>
@@ -146,112 +159,50 @@ function polyStr(cs){
   return s;
 }
 function parseNum(s){
-  s = String(s).trim().replace(/\s/g,'').replace(',','.').replace('−','-');
-  if(/^-?\d+(\.\d+)?$/.test(s)) return parseFloat(s);
-  const m = s.match(/^(-?\d+)\/(-?\d+)$/);
-  if(m) return parseInt(m[1])/parseInt(m[2]);
-  return NaN;
+  s = String(s).trim().replace(/−/g,'-').replace(',','.');
+  if(/^[+-]?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  const m = s.match(/^([+-]?\d+)\s*\/\s*([+-]?\d+)$/);
+  return m && Number(m[2]) !== 0 ? Number(m[1])/Number(m[2]) : NaN;
 }
 function checkNum(s,ans){
-  const v = parseNum(s);
-  return !isNaN(v) && Math.abs(v-ans) < 1e-6;
+  s = String(s).trim().replace(/−/g,'-').replace(',','.');
+  const m = s.match(/^([+-]?\d+)\s*\/\s*([+-]?\d+)$/);
+  if(m) return BigInt(m[2]) !== 0n && BigInt(m[1]) === BigInt(ans)*BigInt(m[2]);
+  const d = s.match(/^([+-]?\d+)(?:\.(\d+))?$/);
+  return !!d && BigInt(d[1]) === BigInt(ans) && (!d[2] || /^0+$/.test(d[2])) && !(ans===0 && d[2] && /[1-9]/.test(d[2]));
 }
+
+function uniqueTask(gen, seen){
+  for(let i=0;i<1000;i++){const t=gen(); const key=t.prompt+(t.prompt.includes('Выберите равенство')?t.options.slice().sort().join('|'):''); if(!seen.has(key)){seen.add(key);return t;}}
+  throw new Error('Не удалось создать уникальное задание');
+}
+function termList(ts){return ts.map((t,i)=>{const a=Math.abs(t.c);return (t.c<0?(i?' - ':'-'):(i?' + ':''))+(t.deg&&a===1?'':a)+(t.deg===0?'':t.deg===1?'x':`x<sup>${t.deg}</sup>`);}).join('');}
+function combine(ts){const cs=[0,0,0,0,0,0];ts.forEach(t=>cs[t.deg]+=t.c);return cs;}
+function likeTerms(){const ts=Array.from({length:R(3,5)},()=>({deg:R(0,3),c:R(1,9)*pick([-1,1])}));ts[1].deg=ts[0].deg;return ts;}
+function explainTerms(ts){const cs=combine(ts);return [...new Set(ts.map(t=>t.deg))].sort((a,b)=>b-a).map(d=>{const group=ts.filter(t=>t.deg===d);return `Степень ${d}: ${group.map(t=>`(${t.c})`).join(' + ')} = ${cs[d]}`;}).join('; ')+'. Ответ: <b>'+polyStr(cs)+'</b>.';}
+function polyOptions(cs, candidates=[]){const correct=polyStr(cs);const opts=[...new Set(candidates.map(polyStr))].filter(x=>x!==correct);for(let i=1;opts.length<3;i++){const p=cs.slice();p[0]=(p[0]||0)+i;if(!opts.includes(polyStr(p)))opts.push(polyStr(p));}const options=shuffle([correct,...opts.slice(0,3)]);return {options,correct:options.indexOf(correct)};}
 
 /* ==================== ГЕНЕРАТОРЫ ЗАДАНИЙ ==================== */
 
 function genStandardForm(){
-  const terms = [];
-  const n = R(3,5);
-  for(let i=0;i<n;i++){
-    const c = R(1,7)*pick([-1,1]);
-    const deg = R(0,3);
-    terms.push({c, deg});
-  }
-  const res = {};
-  terms.forEach(t=>{ res[t.deg] = (res[t.deg]||0) + t.c; });
-  const maxDeg = Math.max(...terms.map(t=>t.deg));
-  const cs = [];
-  for(let d=0; d<=maxDeg; d++) cs[d] = res[d]||0;
-
-  let srcHtml = '';
-  terms.forEach((t,i)=>{
-    const ab = Math.abs(t.c);
-    let s = (ab===1 && t.deg>0 ? '' : ab) + (t.deg===0?'':(t.deg===1?'x':'x<sup>'+t.deg+'</sup>'));
-    if(i===0) srcHtml += (t.c<0?'-':'') + s;
-    else srcHtml += (t.c<0?' - ':' + ') + s;
-  });
-
-  const correctStr = polyStr(cs);
-  const cands = [];
-  const add = s => { if(s!==correctStr && !cands.includes(s)) cands.push(s); };
-  const firstCs = terms.map(t=>t.c).slice(0, cs.length);
-  for(let d=0; d<=maxDeg; d++) if(firstCs[d]===undefined) firstCs[d]=0;
-  add(polyStr(firstCs));
-  const idx = R(0,maxDeg);
-  const tmp = cs.slice(); tmp[idx] = -tmp[idx];
-  add(polyStr(tmp));
-  const tmp2 = cs.slice(); tmp2[maxDeg+1] = R(1,5);
-  add(polyStr(tmp2));
-  let g=0;
-  while(cands.length<3 && g++<40) add(polyStr(cs.map(c=>c+pick([-2,-1,1,2]))));
-
-  const options = shuffle([correctStr, ...cands.slice(0,3)]);
-  return {
-    type:'mcq',
-    prompt:`Приведите многочлен к стандартному виду:<div class="expr">${srcHtml}</div>`,
-    options,
-    correct: options.indexOf(correctStr),
-    solution:`Приводим подобные слагаемые (одинаковые степени x). Ответ: <b>${correctStr}</b>.`
-  };
+ const ts=likeTerms(), cs=combine(ts);
+ return {type:'mcq',prompt:`Приведите многочлен к стандартному виду:<div class="expr">${termList(ts)}</div>`,...polyOptions(cs,[cs.map(c=>-c),cs.map((c,i)=>i===0?c+1:c),cs.map((c,i)=>i===1?c-1:c)]),solution:explainTerms(ts)};
 }
-
 function genDegree(){
-  const mode = pick(['poly','poly','product']);
-  if(mode==='poly'){
-    let cs = [];
-    const n = R(2,4);
-    for(let i=0;i<n;i++){
-      const deg = R(0,5);
-      cs.push({deg, c:R(1,9)*pick([-1,1])});
-    }
-    if(cs.every(t=>t.deg===0)) cs[0].deg = R(1,3);
-    cs.sort((a,b)=>b.deg-a.deg);
-    let srcHtml = '';
-    cs.forEach((t,i)=>{
-      const ab = Math.abs(t.c);
-      let s = (ab===1 && t.deg>0 ? '' : ab) + (t.deg===0?'':(t.deg===1?'x':'x<sup>'+t.deg+'</sup>'));
-      if(i===0) srcHtml += (t.c<0?'-':'') + s;
-      else srcHtml += (t.c<0?' - ':' + ') + s;
-    });
-    const maxDeg = Math.max(...cs.map(t=>t.deg));
-    return {
-      type:'input',
-      prompt:`Найдите степень многочлена:<div class="expr">${srcHtml}</div>`,
-      answer: maxDeg,
-      solution:`Степень многочлена — наибольшая степень его членов. Наибольшая степень здесь: <b>${maxDeg}</b>.`
-    };
-  } else {
-    const a = R(1,2), b = R(1,2);
-    const c = R(1,5)*pick([-1,1]), d = R(1,5)*pick([-1,1]);
-    const p1 = `(${c}x<sup>${a}</sup> + ${d})`;
-    const p2 = `(x<sup>${b}</sup> + ${R(1,5)})`;
-    const deg = a + b;
-    return {
-      type:'input',
-      prompt:`Найдите степень произведения многочленов:<div class="expr">${p1} · ${p2}</div>`,
-      answer: deg,
-      solution:`При умножении многочленов степени складываются. Степень первого — ${a}, второго — ${b}, значит степень произведения: ${a}+${b} = <b>${deg}</b>.`
-    };
-  }
+ if(Math.random()<0.75){
+ let ts, cs, degree; do{ts=likeTerms();cs=combine(ts);degree=cs.findLastIndex(c=>c!==0);}while(degree<0);
+ return {type:'input',prompt:`Найдите степень многочлена:<div class="expr">${termList(ts)}</div>`,answer:degree,solution:`Сначала приводим подобные: ${polyStr(cs)}. Наибольшая степень ненулевого члена — <b>${degree}</b>.`};
+ }
+ const a=R(1,2),b=R(1,2),p=[R(1,5)*pick([-1,1]),0,0],q=[R(1,5),0,0];p[a]=R(1,5)*pick([-1,1]);q[b]=1;
+ return {type:'input',prompt:`Найдите степень произведения многочленов:<div class="expr">(${polyStr(p)}) · (${polyStr(q)})</div>`,answer:a+b,solution:`Оба многочлена ненулевые. Степени складываются: ${a} + ${b} = <b>${a+b}</b>.`};
 }
-
 function genPolySum(){
   const mk = ()=>{
     let a,b,c2;
     do{ a=R(-4,4); b=R(-6,6); c2=R(-8,8); } while(a===0 && b===0 && c2===0);
     return [c2,b,a];
   };
-  const p=mk(), q=mk();
+  const p=mk(), q=mk(); if(!p.some((v,i)=>v!==0 && q[i]!==0)) {const i=p.findIndex(v=>v!==0);q[i]=pick([-2,-1,1,2]);}
   const three = Math.random()<0.3;
   const s = three ? mk() : null;
   const op = pick(['+','-']);
@@ -289,75 +240,23 @@ function genPolySum(){
     add(polyStr(r2));
   }
 
+  for(let i=1;cands.length<3;i++){const p=res.slice();p[0]+=i;add(polyStr(p));}
   const options = shuffle([correctStr, ...cands.slice(0,3)]);
   return {
     type:'mcq',
     prompt,
     options,
     correct: options.indexOf(correctStr),
-    solution:`Раскрываем скобки (если перед скобкой «−», знаки всех слагаемых меняются) и приводим подобные. Ответ: <b>${correctStr}</b>.`
+    solution:`Раскрываем скобки (если перед скобкой «−», знаки всех слагаемых меняются) и приводим подобные. После раскрытия: ${termList([p,q,...(three?[s]:[])].flatMap((cs,j)=>cs.map((c,deg)=>({c:c*(j===0?1:j===1?(op==='+'?1:-1):(op2==='+'?1:-1)),deg}))).filter(t=>t.c!==0))}. Ответ: <b>${correctStr}</b>.`
   };
 }
 
 function genSimplify(){
-  const mode = pick(['like','like','bracket','bracket']);
-  if(mode==='like'){
-    let cs = [];
-    const n = R(3,5);
-    for(let i=0;i<n;i++) cs.push({deg:R(0,3), c:R(1,9)*pick([-1,1])});
-    const res = {};
-    cs.forEach(t=>{ res[t.deg] = (res[t.deg]||0) + t.c; });
-    const maxDeg = Math.max(...cs.map(t=>t.deg));
-    const finalCs = [];
-    for(let d=0; d<=maxDeg; d++) finalCs[d] = res[d]||0;
-    let srcHtml = '';
-    cs.forEach((t,i)=>{
-      const ab = Math.abs(t.c);
-      let s = (ab===1 && t.deg>0 ? '' : ab) + (t.deg===0?'':(t.deg===1?'x':'x<sup>'+t.deg+'</sup>'));
-      if(i===0) srcHtml += (t.c<0?'-':'') + s;
-      else srcHtml += (t.c<0?' - ':' + ') + s;
-    });
-    const correctStr = polyStr(finalCs);
-    const cands = [];
-    const add = s => { if(s!==correctStr && !cands.includes(s)) cands.push(s); };
-    const idx = R(0,maxDeg);
-    const tmp = finalCs.slice(); tmp[idx] = -tmp[idx];
-    add(polyStr(tmp));
-    const tmp2 = finalCs.slice(); tmp2[maxDeg+1] = R(1,5);
-    add(polyStr(tmp2));
-    add(polyStr(finalCs.map(c=>c+pick([-2,-1,1,2]))));
-    const options = shuffle([correctStr, ...cands.slice(0,3)]);
-    return {
-      type:'mcq',
-      prompt:`Упростите выражение:<div class="expr">${srcHtml}</div>`,
-      options,
-      correct: options.indexOf(correctStr),
-      solution:`Приводим подобные слагаемые. Ответ: <b>${correctStr}</b>.`
-    };
-  } else {
-    const a=R(2,6)*pick([-1,1]), b=R(-5,5);
-    const c=R(2,6)*pick([-1,1]), d=R(-5,5);
-    const res = [a*b + c*d, a+c];
-    const aStr = a===1?'':a===-1?'-':a;
-    const cStr = c===1?'':c===-1?'-':c;
-    const disp = `${aStr}(x ${b>=0?'+ '+b:'- '+(-b)}) ${c>=0?'+ '+c:'- '+(-c)}${cStr?cStr:''}(x ${d>=0?'+ '+d:'- '+(-d)})`;
-    const correctStr = polyStr(res);
-    const cands = [];
-    const add = s => { if(s!==correctStr && !cands.includes(s)) cands.push(s); };
-    add(polyStr([a*b + c, a]));
-    add(polyStr([a*b + c*d, a-c]));
-    add(polyStr([a*b - c*d, a+c]));
-    const options = shuffle([correctStr, ...cands.slice(0,3)]);
-    return {
-      type:'mcq',
-      prompt:`Упростите выражение:<div class="expr">${disp}</div>`,
-      options,
-      correct: options.indexOf(correctStr),
-      solution:`Раскрываем скобки и приводим подобные: <b>${correctStr}</b>.`
-    };
-  }
+ if(Math.random()<0.5){const t=genStandardForm();t.prompt=t.prompt.replace('Приведите многочлен к стандартному виду','Упростите выражение');return t;}
+ const a=R(2,6)*pick([-1,1]),b=R(1,5)*pick([-1,1]),c=R(2,6)*pick([-1,1]),d=R(1,5)*pick([-1,1]);
+ const res=[a*b+c*d,a+c];const disp=bracketStr(a,b)+(c>0?' + ':' - ')+bracketStr(Math.abs(c),d);
+ return {type:'mcq',prompt:`Упростите выражение:<div class="expr">${disp}</div>`,...polyOptions(res,[[a*b+c,a],[a*b+c*d,a-c],[a*b-c*d,a+c]]),solution:`Умножаем число перед каждой скобкой на каждое слагаемое: ${termList([{c:a,deg:1},{c:a*b,deg:0},{c:c,deg:1},{c:c*d,deg:0}])}. Приводим подобные: <b>${polyStr(res)}</b>.`};
 }
-
 function genValue(){
   const mode = pick(['poly','poly','bracket']);
   if(mode==='poly'){
@@ -406,10 +305,10 @@ function genEquation(){
     x0=R(-5,5);
     a=R(2,6)*pick([-1,1]);
     d=R(2,6)*pick([-1,1]);
-    b=R(-4,4); e=R(-4,4); c=R(-9,9);
+    b=pick([-4,-3,-2,-1,1,2,3,4]); e=pick([-4,-3,-2,-1,1,2,3,4]); c=R(-9,9);
     f = a*(x0+b) + c - d*(x0+e);
     guard++;
-  } while((a===d || Math.abs(f)>30 || Math.abs(a*(x0+b))>60) && guard<300);
+  } while(a===d || Math.abs(f)>30 || Math.abs(a*(x0+b))>60);
 
   const lhs = addConstStr(bracketStr(a,b), c);
   const rhs = addConstStr(bracketStr(d,e), f);
@@ -438,7 +337,7 @@ function makeIdentityPair(){
   if(kind==='sum'){
     const k = R(2,6)*pick([-1,1]);
     const n = R(2,6)*pick([-1,1]);
-    const m = R(-6,6), p = R(-6,6);
+    const m = pick([-6,-5,-4,-3,-2,-1,1,2,3,4,5,6]), p = pick([-6,-5,-4,-3,-2,-1,1,2,3,4,5,6]);
     const kk = k===1?'':k===-1?'-':k;
     const first = `${kk}(x${m===0?'':(m>0?' + '+m:' - '+(-m))})`;
     const na = Math.abs(n), nn = na===1?'':na;
@@ -455,7 +354,7 @@ function genChooseIdentity(){
   const correctStr = `${idp.lhs} = ${polyStr(idp.poly)}`;
   const opts=[correctStr];
   let g=0;
-  while(opts.length<4 && g++<60){
+  while(opts.length<4){
     const p2 = makeIdentityPair();
     const s = `${p2.lhs} = ${polyStr(alterPoly(p2.poly))}`;
     if(!opts.includes(s)) opts.push(s);
@@ -466,7 +365,7 @@ function genChooseIdentity(){
     prompt:`Выберите равенство, которое является <b>тождеством</b>:`,
     options,
     correct: options.indexOf(correctStr),
-    solution:`Тождество верно при любых значениях переменной. После раскрытия скобок получаем: ${idp.lhs} = ${polyStr(idp.poly)}. В остальных равенствах правая часть отличается, поэтому они верны лишь при некоторых x.`
+    solution:`Тождество верно при любых значениях переменной. После раскрытия скобок получаем: ${idp.lhs} = ${polyStr(idp.poly)}. В остальных равенствах правая часть отличается, поэтому они не являются тождествами (могут иметь отдельные решения или не иметь решений).`
   };
 }
 function genFillIdentity(){
@@ -496,6 +395,7 @@ function genFillIdentity(){
   distr.forEach(add);
   let g=0;
   while(cands.length<3 && g++<40) add(answer + pick([-3,-2,-1,1,2,3]));
+  for(let i=1;cands.length<3;i++) add(answer+i);
   const options = shuffle([answer, ...cands.slice(0,3)]);
   return {
     type:'mcq',
@@ -509,21 +409,53 @@ function genIdentityTask(){
   return Math.random()<0.55 ? genChooseIdentity() : genFillIdentity();
 }
 
+
+/* Многочлены с двумя переменными. Ключ одночлена — пара показателей. */
+const nz=(a=1,b=7)=>R(a,b)*pick([-1,1]);
+function multiText(ts){return ts.filter(t=>t.c).map((t,i)=>{const v=t.e.map((d,j)=>d? t.vars[j]+(d===1?'':`<sup>${d}</sup>`):'').join('');return (t.c<0?(i?' − ':'−'):(i?' + ':''))+(Math.abs(t.c)===1&&v?'':Math.abs(t.c))+v;}).join('')||'0';}
+function multiCollect(ts){const m=new Map();for(const t of ts){const k=t.e.join(',');if(!m.has(k))m.set(k,{...t,c:0});m.get(k).c+=t.c;}return [...m.values()].filter(t=>t.c).sort((a,b)=>b.e[0]+b.e[1]-a.e[0]-a.e[1]||b.e[0]-a.e[0]);}
+function multiTask(kind, level=R(0,1)){
+ const vars=level?pick([['x','y'],['a','b'],['m','n']]):['x','y'];
+ const term=(c,e)=>({c,e,vars}); const scale=(ts,k)=>ts.map(t=>({...t,c:t.c*k}));
+ const e=level?[2,1]:[2,0], f=level?[1,1]:[0,1], g=level?[0,2]:[1,0];
+ const p=[term(nz(),e),term(nz(),f),term(nz(),[0,0])];
+ const q=[term(nz(),e),term(nz(),g),term(nz(),[0,0])];
+ let ts,src,label='Упростите выражение',rule='Приводим подобные слагаемые.';
+ if(kind==='standard'){ts=shuffle([...p,...q]);src=multiText(ts);label='Приведите многочлен к стандартному виду';}
+ else if(kind==='polysum'){const k=level?-1:1;ts=[...p,...scale(q,k)];src=`(${multiText(p)}) ${k===1?'+':'−'} (${multiText(q)})`;rule=k===1?'Перед скобками плюс: сохраняем знаки.':'Перед второй скобкой минус: меняем все знаки.';}
+ else {const k=nz(2,5),l=level?-R(2,5):R(2,5);ts=[...scale(p,k),...scale(q,l)];src=`${k}(${multiText(p)}) ${l<0?'−':'+'} ${Math.abs(l)}(${multiText(q)})`;rule='Умножаем каждое слагаемое в скобках на коэффициент перед скобкой.';}
+ const res=multiCollect(ts);const answer=multiText(res);
+ return {type:'poly',vars,answer,prompt:`${label}:<div class="expr">${src}</div>`,solution:`${rule} После раскрытия или перестановки: ${multiText(ts)}. <br>Складываем коэффициенты при одинаковых буквенных частях: <b>${answer}</b>.`};
+}
+function parseMulti(s,vars){
+ s=String(s).trim().replace(/<sup>(\d+)<\/sup>/g,'^$1').replace(/−/g,'-').replace(/\s+/g,'').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g,m=>'^'+[...m].map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c)).join(''));
+ if(!s||s.length>500)return null; if(!/^[+-]/.test(s))s='+'+s;
+ const chunks=s.match(/[+-][^+-]+/g);if(!chunks||chunks.join('')!==s)return null;
+ const map=new Map();let standard=true;
+ for(const chunk of chunks){let rest=chunk.slice(1), sign=chunk[0]==='-'?-1n:1n;const cm=rest.match(/^\d+/);let c=cm?BigInt(cm[0]):1n;if(cm)rest=rest.slice(cm[0].length);const e=[0,0];let used=false;
+ while(rest){const m=rest.match(/^([a-z])(?:\^(\d+))?/);if(!m||!vars.includes(m[1]))return null;const j=vars.indexOf(m[1]),d=m[2]===undefined?1:Number(m[2]);if(!Number.isSafeInteger(d)||d>100)return null;if(e[j]||d===0||m[2]==='1')standard=false;e[j]+=d;used=true;rest=rest.slice(m[0].length);}
+ if(!cm&&!used)return null;const k=e.join(',');if(map.has(k)||c===0n&&chunks.length>1)standard=false;map.set(k,(map.get(k)||0n)+sign*c);
+ }for(const [k,v] of map)if(v===0n)map.delete(k);return {map,standard};
+}
+function polyStatus(s,t){const a=parseMulti(s,t.vars),b=parseMulti(t.answer,t.vars);if(!a||!b||a.map.size!==b.map.size||[...b.map].some(([k,v])=>a.map.get(k)!==v))return 'wrong';return a.standard?'ok':'form';}
+function checkAnswer(s,t){return t.type==='poly'?polyStatus(s,t)==='ok':checkNum(s,t.answer);}
+function fixedDegree(){const vars=['x','y'];const ts=[{c:nz(),e:[2,1],vars},{c:nz(),e:[1,1],vars},{c:nz(),e:[0,0],vars}];const k=nz();ts.push({c:k,e:[3,1],vars},{c:-k,e:[3,1],vars});return {type:'input',prompt:`Найдите степень многочлена:<div class="expr">${multiText(shuffle(ts))}</div>`,answer:3,solution:`Слагаемые степени 4 уничтожаются. После приведения подобных: ${multiText(multiCollect(ts))}. Степень: 2 + 1 = <b>3</b>.`};}
+function fixedValue(){const vars=['x','y'],a=nz(),b=nz(),c=nz(),x=R(-3,3),y=R(-3,3);const ts=[{c:a,e:[2,1],vars},{c:b,e:[0,1],vars},{c,e:[0,0],vars}];const answer=a*x*x*y+b*y+c;return {type:'input',prompt:`Найдите значение выражения:<div class="expr">${multiText(ts)}</div>при x = ${x}, y = ${y}`,answer,solution:`Подставляем: (${a})·(${x})²·(${y}) + (${b})·(${y}) + (${c}) = <b>${answer}</b>.`};}
 /* ============================ РАЗДЕЛЫ ============================ */
 const TOPICS = [
   {key:'standard', name:'Стандартный вид многочлена',
-   desc:'Приведение многочлена к стандартному виду, приведение подобных слагаемых.', gen: genStandardForm},
+   desc:'Приведение многочлена к стандартному виду, приведение подобных слагаемых.', gen: ()=>multiTask("standard")},
   {key:'degree', name:'Степень многочлена',
-   desc:'Нахождение степени многочлена и произведения многочленов.', gen: genDegree},
+   desc:'Нахождение степени многочлена и произведения многочленов.', gen: ()=>Math.random()<0.5?fixedDegree():genDegree()},
   {key:'polysum', name:'Сумма и разность многочленов',
-   desc:'Раскрытие скобок и приведение подобных слагаемых.', gen: genPolySum},
+   desc:'Раскрытие скобок и приведение подобных слагаемых.', gen: ()=>multiTask("polysum")},
   {key:'simplify', name:'Упрощение выражений',
-   desc:'Приведение подобных и раскрытие скобок с распределительным законом.', gen: genSimplify},
+   desc:'Приведение подобных и раскрытие скобок с распределительным законом.', gen: ()=>multiTask("simplify")},
   {key:'value', name:'Значение выражения',
-   desc:'Вычисление значения многочлена при заданном значении переменной.', gen: genValue},
+   desc:'Вычисление значения многочлена при заданном значении переменной.', gen: ()=>Math.random()<0.5?fixedValue():genValue()},
   {key:'equation', name:'Решение уравнений',
    desc:'Линейные уравнения со скобками и переменной в обеих частях.', gen: genEquation},
-  {key:'identity', name:'Доказательство тождеств',
+  {key:'identity', name:'Тождества и пропущенные числа',
    desc:'Тождественные преобразования, поиск тождества и пропущенного элемента.', gen: genIdentityTask}
 ];
 
@@ -563,14 +495,16 @@ function menuHTML(){
 
 function startTrain(key){
   const topic = TOPICS.find(t=>t.key===key);
+  const seen=new Set();
   state = {
+    seen,
     screen:'train',
     key: key,
     topic: topic,
     total: 10,
     idx: 0,
     correct: 0,
-    task: topic.gen(),
+    task: uniqueTask(topic.gen,seen),
     selected: null,
     checked: false
   };
@@ -583,11 +517,44 @@ function answerAreaHTML(t,prefix){
       t.options.map((o,i)=>`<button class="option" data-i="${i}" id="${prefix}opt${i}">${o}</button>`).join('') +
       `</div>`;
   }
+  const numeric = t.type==='input';
+  const keys = numeric
+    ? [['7','8','9','⌫'],['4','5','6','C'],['1','2','3','−'],['0',',','/','+']]
+    : [['7','8','9',...t.vars],['4','5','6','²','³','⁴'],['1','2','3','⁵','⁶','^'],['0','+','−','⌫','C']];
   return `<div class="input-row">
-      <input type="text" id="${prefix}input" autocomplete="off" placeholder="Ответ">
-      <span class="hint">можно ввести дробь, например 3/4</span>
+      <input type="text" id="${prefix}input" autocomplete="off" placeholder="Ответ" inputmode="none" spellcheck="false" aria-label="Поле для ответа">
+      <span class="hint">${numeric?'Введите число, дробь или десятичную дробь.':'Введите многочлен: например, 6x² + 3xy. Порядок слагаемых и букв не важен.'}</span>
+    </div>
+    <div class="math-keyboard" aria-label="Математическая клавиатура">
+      ${keys.flat().map(k=>`<button type="button" class="math-key ${['⌫','C'].includes(k)?'utility':''}" data-key="${k}" data-target="${prefix}input">${k}</button>`).join('')}
     </div>`;
 }
+
+function attachMathKeyboards(root=document){
+  root.querySelectorAll('.math-key').forEach(key=>{
+    key.addEventListener('pointerdown',e=>e.preventDefault());
+    key.addEventListener('click',()=>{
+      const input=document.getElementById(key.dataset.target);
+      if(!input || input.disabled) return;
+      const action=key.dataset.key;
+      input.focus();
+      const start=input.selectionStart ?? input.value.length;
+      const end=input.selectionEnd ?? input.value.length;
+      if(action==='C'){
+        input.value='';
+        input.setSelectionRange(0,0);
+      } else if(action==='⌫'){
+        if(start!==end){input.setRangeText('',start,end,'start');}
+        else if(start>0){input.setRangeText('',start-1,start,'start');}
+      } else {
+        const value=action==='−'?'-':action;
+        input.setRangeText(value,start,end,'end');
+      }
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+  });
+}
+
 
 function renderTrain(){
   const screen = document.getElementById('screen');
@@ -617,6 +584,7 @@ function renderTrain(){
 }
 
 function attachTrain(){
+  attachMathKeyboards();
   const opts = document.querySelectorAll('.option');
   opts.forEach(el=>{
     el.addEventListener('click', ()=>{
@@ -627,7 +595,7 @@ function attachTrain(){
     });
   });
   const inp = document.getElementById('tinput');
-  if(inp) inp.focus();
+  if(inp && matchMedia("(pointer:fine)").matches) inp.focus();
   document.getElementById('checkBtn').addEventListener('click', checkTrain);
   document.getElementById('nextBtn').addEventListener('click', nextTask);
 }
@@ -646,7 +614,7 @@ function checkTrain(){
     }
     ok = state.selected === t.correct;
     document.querySelectorAll('.option').forEach((el,i)=>{
-      el.classList.add('disabled');
+      el.classList.add('disabled'); el.disabled=true;
       if(i===t.correct) el.classList.add('correct');
       if(i===state.selected && !ok) el.classList.add('wrong');
     });
@@ -658,13 +626,17 @@ function checkTrain(){
       setTimeout(()=>inp.classList.remove('shake'),400);
       return;
     }
-    ok = checkNum(v, t.answer);
+    if(t.type==='poly' && polyStatus(v,t)==='form'){fb.className='feedback bad show';fb.textContent='Выражение равносильно верному. Приведите подобные и запишите одночлены в стандартном виде.';return;}
+    ok = checkAnswer(v,t);
     inp.disabled = true;
+    document.querySelectorAll(`.math-key[data-target="${inp.id}"]`).forEach(k=>k.disabled=true);
     inp.classList.add(ok?'correct':'wrong');
   }
 
   state.checked = true;
   if(ok) state.correct++;
+  document.querySelector(".meta.good").textContent="Верно: "+state.correct;
+  document.querySelector(".bar").style.width=((state.idx+1)/state.total*100)+"%";
   fb.className = 'feedback show ' + (ok?'ok':'bad');
   const head = ok ? '✅ Верно!' : `❌ Неверно. ${t.type==='mcq' ? 'Правильный ответ: <b>'+t.options[t.correct]+'</b>.' : 'Правильный ответ: <b>'+t.answer+'</b>.'}`;
   fb.innerHTML = head + ' ' + t.solution;
@@ -674,12 +646,13 @@ function checkTrain(){
 }
 
 function nextTask(){
+  if(!state.checked)return;
   if(state.idx+1 >= state.total){
     renderTrainSummary();
     return;
   }
   state.idx++;
-  state.task = state.topic.gen();
+  state.task = uniqueTask(state.topic.gen,state.seen);
   renderTrain();
 }
 
@@ -699,18 +672,10 @@ function renderTrainSummary(){
 }
 
 function startTest(){
-  const keys = shuffle(TOPICS.map(t=>t.key));
-  const tasks = [];
-  for(let i=0;i<10;i++){
-    const topic = TOPICS.find(t=>t.key===keys[i % keys.length]);
-    const t = topic.gen();
-    t._topic = topic.name;
-    tasks.push(t);
-  }
-  state = {screen:'test', tasks: shuffle(tasks), answers:new Array(10).fill(null), checked:false};
-  render();
+ const plan=[['standard',()=>multiTask('standard',0)],['standard',()=>multiTask('standard',1)],['degree',fixedDegree],['polysum',()=>multiTask('polysum',0)],['polysum',()=>multiTask('polysum',1)],['simplify',()=>multiTask('simplify',0)],['simplify',()=>multiTask('simplify',1)],['value',fixedValue],['equation',genEquation],['identity',genFillIdentity]];
+ const tasks=[],seen=new Set();for(const [key,gen] of plan){const t=uniqueTask(gen,seen);t._topic=TOPICS.find(x=>x.key===key).name;tasks.push(t);}
+ state={screen:'test',tasks,answers:new Array(10).fill(null),checked:false};render();window.scrollTo(0,0);
 }
-
 function renderTest(){
   const screen = document.getElementById('screen');
   let html = `
@@ -720,7 +685,7 @@ function renderTest(){
     </div>
     <div class="card intro" style="margin-bottom:16px">
       <p>В работе 10 заданий по всем темам. В заданиях с выбором нажмите на верный вариант,
-      в остальных впишите число в поле ответа. В конце нажмите «Проверить работу».</p>
+      в остальных впишите число или многочлен в поле ответа. В конце нажмите «Проверить работу».</p>
     </div>
     <div class="test-list">`;
 
@@ -744,6 +709,7 @@ function renderTest(){
 }
 
 function attachTest(){
+  attachMathKeyboards();
   state.tasks.forEach((t,i)=>{
     if(t.type==='mcq'){
       const opts = document.querySelectorAll(`#ans${i} .option`);
@@ -762,6 +728,8 @@ function attachTest(){
 
 function submitTest(){
   if(state.checked) return;
+  const missing=state.tasks.map((t,i)=>(t.type==='mcq'?state.answers[i]===null:!document.getElementById('a'+i+'input').value.trim())?i+1:null).filter(x=>x!==null);
+  if(missing.length && !confirm('Нет ответов на задания: '+missing.join(', ')+'. Завершить работу?')) return;
   state.checked = true;
   let score = 0;
 
@@ -771,15 +739,16 @@ function submitTest(){
       const sel = state.answers[i];
       ok = sel === t.correct;
       document.querySelectorAll(`#ans${i} .option`).forEach((el,j)=>{
-        el.classList.add('disabled');
+        el.classList.add('disabled'); el.disabled=true;
         if(j===t.correct) el.classList.add('correct');
         if(j===sel && !ok) el.classList.add('wrong');
       });
     } else {
       const inp = document.getElementById('a'+i+'input');
       const v = inp.value.trim();
-      ok = v!=='' && checkNum(v, t.answer);
+      ok = v!=='' && checkAnswer(v,t);
       inp.disabled = true;
+    document.querySelectorAll(`.math-key[data-target="${inp.id}"]`).forEach(k=>k.disabled=true);
       inp.classList.add(ok?'correct':'wrong');
     }
     if(ok) score++;
@@ -812,7 +781,7 @@ function submitTest(){
 
 document.addEventListener('keydown', e=>{
   if(e.key !== 'Enter') return;
-  if(state.screen === 'train'){
+  if(state.screen === 'train' && document.getElementById('checkBtn') && !e.target.closest('button,a')){
     e.preventDefault();
     if(!state.checked) checkTrain(); else nextTask();
   }
