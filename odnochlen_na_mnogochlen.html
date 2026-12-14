@@ -113,6 +113,18 @@
   .shake{animation:sh .35s}
   @keyframes sh{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
   sup{font-size:.72em}
+
+  /* Компактная раскладка: цифры, степени, буквы и действия. */
+  .math-keyboard{display:grid;gap:6px;max-width:520px;margin-top:8px}
+  .key-group{display:contents}.key-label{display:none}
+  .key-row{display:flex;gap:4px;flex-wrap:wrap}
+  .key-group.digits .key-row{grid-template-columns:repeat(10,minmax(0,1fr));max-width:none;gap:4px}
+  .key-group.powers .key-row{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+  .math-key,.key-group.powers .math-key{min-width:0;height:40px;padding:0 9px}
+  .key-group.powers .math-key{font-size:23px}
+  .key-group.controls .key-row{gap:4px}
+  .key-group.controls .math-key{min-width:36px}
+  @media(max-width:480px){.key-group.digits .key-row{grid-template-columns:repeat(5,minmax(0,1fr))}.math-key,.key-group.powers .math-key{height:40px;padding:0 5px}.key-group.controls .math-key{min-width:34px}}
 </style>
 </head>
 <body>
@@ -615,16 +627,15 @@ function answerAreaHTML(t,prefix){
   const variables = [...new Set(t.prompt.replace(/<[^>]*>/g,'').match(/[a-z]/g)||[])].sort();
   const groups = [
     ['digits','Цифры',['1','2','3','4','5','6','7','8','9','0']],
-    ...(!numeric ? [['letters','Переменные',variables],['powers','Показатели степени',['²','³','⁴','⁵','⁶','⁷','⁸','⁹']]] : []),
-    ['signs','Знаки',numeric?['+','−',',','/']:['+','−']],
-    ['editing','Редактирование',['⌫','C']]
+    ...(!numeric ? [['powers','Показатели степени',['²','³','⁴','⁵','⁶','⁷','⁸','⁹']]] : []),
+    ['controls','Переменные, знаки и редактирование',[...(!numeric?variables:[]),...(numeric?['+','−',',','/']:['+','−']),'⌫','C']]
   ].filter(g=>g[2].length);
   return `<div class="input-row">
       <input type="text" id="${prefix}input" autocomplete="off" placeholder="Ответ" inputmode="none" spellcheck="false" aria-label="Поле для ответа">
       <span class="hint">${numeric?'Введите число, дробь или десятичную дробь.':'Введите многочлен: например, 6x² + 3x.'}</span>
     </div>
     <div class="math-keyboard" aria-label="Математическая клавиатура">
-      ${groups.map(([cls,label,keys])=>`<div class="key-group ${cls}"><div class="key-label">${label}</div><div class="key-row">${keys.map(k=>`<button type="button" class="math-key ${cls==='editing'?'utility':''}" data-key="${k}" data-target="${prefix}input" aria-label="${k==='⌫'?'Удалить символ':k==='C'?'Очистить':k==='^'?'Ввести показатель степени':cls==='powers'?'Степень '+k:k}">${k==='C'?'Очистить':k}</button>`).join('')}</div></div>`).join('')}
+      ${groups.map(([cls,label,keys])=>`<div class="key-group ${cls}"><div class="key-label">${label}</div><div class="key-row" role="group" aria-label="${label}">${keys.map(k=>`<button type="button" class="math-key ${['⌫','C'].includes(k)?'utility':''}" data-key="${k}" data-target="${prefix}input" aria-label="${k==='⌫'?'Удалить символ':k==='C'?'Очистить':k==='^'?'Ввести показатель степени':cls==='powers'?'Степень '+k:k}">${k==='C'?'Очистить':k}</button>`).join('')}</div></div>`).join('')}
     </div>`;
 }
 
