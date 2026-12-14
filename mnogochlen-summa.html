@@ -116,6 +116,17 @@
 
 .input-row input{width:min(100%,520px)} .option{overflow-wrap:anywhere;font-family:Cambria,Georgia,serif} .expr{overflow-wrap:anywhere} .cards{grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr))} .hero{padding-right:45px} .topbar{padding-right:48px} .math-keyboard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:320px} .math-key{min-width:0} @media(min-width:1200px){.app{max-width:1320px}.expr{font-size:clamp(34px,2.5vw,48px)}.question{font-size:23px}.option{font-size:24px}.feedback{font-size:20px}.input-row input{font-size:26px}.math-key{height:48px;font-size:23px}}
 .input-row input{width:min(100%, 680px);max-width:100%;font-family:Cambria,Georgia,serif}
+  /* Компактная раскладка: цифры, степени, буквы и действия. */
+  .math-keyboard{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;max-width:520px;margin-top:8px}
+  .key-group{display:contents}.key-label{display:none}
+  .key-row{display:flex;gap:4px;flex-wrap:wrap}
+  .key-group.digits .key-row{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));max-width:none;gap:4px}
+  .key-group.powers .key-row{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+  .math-key,.key-group.powers .math-key{min-width:0;height:40px;padding:0 9px}
+  .key-group.powers .math-key{font-size:23px;background:#eef2ff;color:#3730a3}
+  .key-group.controls .key-row{gap:4px}
+  .key-group.controls .math-key{min-width:36px}
+  @media(max-width:480px){.key-group.digits .key-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}.math-key,.key-group.powers .math-key{height:40px;padding:0 5px}.key-group.controls .math-key{min-width:34px}}
 </style>
 </head>
 <body>
@@ -518,15 +529,18 @@ function answerAreaHTML(t,prefix){
       `</div>`;
   }
   const numeric = t.type==='input';
-  const keys = numeric
-    ? [['7','8','9','⌫'],['4','5','6','C'],['1','2','3','−'],['0',',','/','+']]
-    : [['7','8','9',...t.vars],['4','5','6','²','³','⁴'],['1','2','3','⁵','⁶','^'],['0','+','−','⌫','C']];
+  const variables = numeric ? [] : [...new Set(t.vars)].sort();
+  const groups = [
+    ['digits','Цифры',['1','2','3','4','5','6','7','8','9','0']],
+    ...(!numeric ? [['powers','Показатели степени',['²','³','⁴','⁵','⁶','⁷','⁸','⁹']]] : []),
+    ['controls','Переменные, знаки и редактирование',[...(!numeric?variables:[]),...(numeric?['+','−',',','/']:['+','−']),'⌫','C']]
+  ].filter(g=>g[2].length);
   return `<div class="input-row">
       <input type="text" id="${prefix}input" autocomplete="off" placeholder="Ответ" inputmode="none" spellcheck="false" aria-label="Поле для ответа">
       <span class="hint">${numeric?'Введите число, дробь или десятичную дробь.':'Введите многочлен: например, 6x² + 3xy. Порядок слагаемых и букв не важен.'}</span>
     </div>
     <div class="math-keyboard" aria-label="Математическая клавиатура">
-      ${keys.flat().map(k=>`<button type="button" class="math-key ${['⌫','C'].includes(k)?'utility':''}" data-key="${k}" data-target="${prefix}input">${k}</button>`).join('')}
+      ${groups.map(([cls,label,keys])=>`<div class="key-group ${cls}"><div class="key-label">${label}</div><div class="key-row" role="group" aria-label="${label}">${keys.map(k=>`<button type="button" class="math-key ${['⌫','C'].includes(k)?'utility':''}" data-key="${k}" data-target="${prefix}input" aria-label="${k==='⌫'?'Удалить символ':k==='C'?'Очистить':k==='^'?'Ввести показатель степени':cls==='powers'?'Степень '+k:k}">${k==='C'?'Очистить':k}</button>`).join('')}</div></div>`).join('')}
     </div>`;
 }
 
